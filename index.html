@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>船舶操縱運動模擬 Ship Maneuvering — MMG 模型</title>
+<style>
+:root{--bg:#0b1622;--panel:#122334;--panel2:#0f1e2e;--ink:#e8f1f8;--mut:#9db4c6;--acc:#ffb454;--acc2:#4fc3f7;--acc3:#81c784;--line:#24405a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;line-height:1.55}
+header{padding:20px 16px 8px;max-width:1080px;margin:auto}
+h1{font-size:1.55rem;margin:0 0 4px}
+h1 .en{color:var(--acc2);font-size:1.02rem;font-weight:600}
+.sub{color:var(--mut);margin:0;font-size:.93rem}
+main{max-width:1080px;margin:auto;padding:12px 16px 28px;display:grid;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.card h2{font-size:1.05rem;margin:0 0 10px;color:var(--acc)}
+.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.ctl label{display:flex;justify-content:space-between;font-size:.9rem;color:var(--mut);margin-bottom:4px}
+.ctl label b{color:var(--ink);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc)}
+select{width:100%;padding:8px;border-radius:8px;background:var(--panel2);color:var(--ink);border:1px solid var(--line);font-size:.95rem}
+.btnrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 16px;font-size:.93rem;cursor:pointer}
+button.on{background:var(--acc);color:#1a1206;border-color:var(--acc);font-weight:700}
+canvas{width:100%;height:auto;display:block;background:#08131f;border:1px solid var(--line);border-radius:10px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px}
+.stat .k{font-size:.8rem;color:var(--mut)}
+.stat .v{font-size:1.25rem;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .u{font-size:.8rem;color:var(--mut)}
+.bars{display:grid;gap:6px;font-size:.88rem}
+.bar{display:grid;grid-template-columns:118px 1fr 92px;align-items:center;gap:8px}
+.bar .track{height:14px;background:#08131f;border-radius:7px;position:relative;overflow:hidden}
+.bar .fill{position:absolute;top:0;bottom:0;border-radius:7px}
+.bar .val{text-align:right;font-variant-numeric:tabular-nums;color:var(--mut)}
+.eq{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88rem;overflow-x:auto;white-space:pre}
+.note{color:var(--mut);font-size:.9rem}
+footer{max-width:1080px;margin:auto;padding:0 16px 30px;color:var(--mut);font-size:.85rem}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:.85rem;color:var(--mut);margin-top:8px}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:5px}
+</style>
+</head>
+<body>
+<header>
+<h1>船舶操縱運動模擬 <span class="en">Ship Maneuvering — MMG Model</span></h1>
+<p class="sub">以 MMG（Mathematical Modelling Group）模組化模型分解船體、螺旋槳與舵的力與力矩，模擬迴轉圈（turning circle）與 Z 形（zigzag）試驗的航跡與艏搖響應。係數為教學示意值，非特定實船。</p>
+</header>
+<main>
+<section class="card">
+<h2>試驗設定</h2>
+<div class="controls">
+<div class="ctl"><label>試驗類型</label>
+<select id="mode">
+<option value="turning">迴轉圈試驗 Turning circle</option>
+<option value="zigzag">Z 形試驗 Zigzag（10/10、20/20）</option>
+</select></div>
+<div class="ctl"><label><span id="rudderLabel">舵角 δ（右舵為正）</span><b id="rudderVal"></b></label>
+<input type="range" id="rudder" min="-35" max="35" step="1" value="35"></div>
+<div class="ctl"><label>初始船速<b id="speedVal"></b></label>
+<input type="range" id="speed" min="4" max="20" step="0.5" value="15"></div>
+<div class="ctl"><label>車鐘（螺旋槳轉速 %）<b id="teleVal"></b></label>
+<input type="range" id="telegraph" min="30" max="110" step="5" value="100"></div>
+<div class="ctl"><label>船長 L<b id="lenVal"></b></label>
+<input type="range" id="shiplen" min="60" max="300" step="10" value="100"></div>
+<div class="ctl"><label>播放速度<b id="playVal"></b></label>
+<input type="range" id="playspeed" min="1" max="40" step="1" value="10"></div>
+</div>
+<div class="btnrow">
+<button id="playBtn" class="on">⏸ 暫停</button>
+<button id="restartBtn">↺ 重新播放</button>
+<button data-preset="turn35">35° 迴轉圈</button>
+<button data-preset="zig10">10/10 Z 形</button>
+<button data-preset="zig20">20/20 Z 形</button>
+</div>
+</section>
+
+<section class="card">
+<h2>航跡（北向上）</h2>
+<canvas id="track" width="960" height="640"></canvas>
+<div class="legend">
+<span><span class="sw" style="background:#ffb454"></span>航跡</span>
+<span><span class="sw" style="background:#4fc3f7"></span>船體（依航向）</span>
+<span id="clock">t = 0 s</span><span id="stateLine"></span>
+</div>
+</section>
+
+<section class="card">
+<h2>試驗指標</h2>
+<div class="stats" id="stats"></div>
+<p class="note" id="metricNote"></p>
+</section>
+
+<section class="card">
+<h2>艏向角響應 ψ(t) 與舵角 δ(t)</h2>
+<canvas id="chart" width="960" height="300"></canvas>
+<div class="legend"><span><span class="sw" style="background:#ffb454"></span>艏向變化 ψ</span>
+<span><span class="sw" style="background:#81c784"></span>舵角 δ</span></div>
+</section>
+
+<section class="card">
+<h2>MMG 力分解（目前播放瞬間）</h2>
+<div class="bars" id="forceBars"></div>
+<p class="note">X：縱向力（向前為正）；Y：橫向力（右舷為正）；N：艏搖力矩（右轉為正）。船體力含多項式水動力導數與橫流阻力積分；螺旋槳推力由 K<sub>T</sub>(J) 曲線；舵力含螺旋槳尾流加速與船體干擾係數 a<sub>H</sub>。</p>
+</section>
+
+<section class="card">
+<h2>模型說明</h2>
+<div class="eq">(m+m_x)·u̇ − (m+m_y)·v·r = X_H + X_P + X_R
+(m+m_y)·v̇ + (m+m_x)·u·r = Y_H + Y_R
+(I_zz+J_zz)·ṙ          = N_H + N_R
+
+船體：X_H,Y_H,N_H = ½ρLdU² · f(u/U, v/U, rL/U)（多項式導數）
+      + 橫流阻力積分 −½ρdC_d∫(v+xr)|v+xr|dx
+螺旋槳：X_P = (1−t_P)·ρn²D⁴·K_T(J),  J = u(1−w_P)/(nD)
+舵：F_N = ½ρA_R·U_R²·f_α·sin α_R,  α_R = δ + atan2(v_R, u_R)
+    Y_R = −(1+a_H)F_N·cosδ,  N_R = −(x_R+a_H·x_H)F_N·cosδ
+積分：RK4，dt = 0.5 s；座標 x 向北、y 向東、ψ 自北順時針。</div>
+<p class="note">Z 形試驗：先打一舵（如右舵 10°），艏向偏轉達 10° 時反打左舵 10°，如此交替；艏向衝過換舵門檻的角度即超越角（overshoot），反映船舶的方向穩定性與舵效。迴轉圈指標：縱距（advance，艏向轉 90° 時沿原航向的距離）、橫距（transfer）、戰術直徑（tactical diameter，轉 180° 時的橫向距離）。IMO 操縱性標準（示意參考）：35° 迴轉縱距 ≤ 4.5L、戰術直徑 ≤ 5L；10/10 Z 形第一超越角依 L/U 而定（約 ≤ 10°~20°）。本模型係數為教學示意，指標僅供概念理解。</p>
+</section>
+</main>
+<footer>
+<p>免責聲明：本網站為非營利教育用途，模型係數、附加質量與水動力導數皆為示意／教學模型近似，不代表任何特定船舶的實測操縱性能，不得作為航行、操船或設計依據。</p>
+</footer>
+<script>
+(function(){
+'use strict';
+var DEG=Math.PI/180, KN=0.514444;
+/* 教學示意水動力導數（prime 系統，力以 ½ρLdU²、力矩以 ½ρL²dU² 無因次化） */
+var DERIV={X0:-0.008,Xvv:-0.04,Xvr:0.002,Xrr:0.011,
+  Yv:-0.50,Yr:0.08,Yvvv:-0.30,Yvvr:-0.15,Yvrr:0.04,
+  Nv:-0.15,Nr:-0.05,Nvvv:-0.10,Nvvr:-0.05,Nvrr:-0.008};
+var CD_CF=0.8; /* 橫流阻力係數 */
+
+function makeShip(L){
+  L=L||100;
+  var s={L:L,B:0.16*L,d:0.06*L,Cb:0.7,rho:1025,
+    Dp:0.05*L,AR:0.0012*L*L,xR:-0.48*L,xH:-0.46*L,
+    wP:0.30,tP:0.20,tR:0.25,aH:0.31,wR:0.25,eta:0.6,kappa:0.6,fAlpha:2.2};
+  s.m=s.rho*s.L*s.B*s.d*s.Cb;
+  s.mx=0.05*s.m; s.my=0.60*s.m;
+  s.Izz=s.m*Math.pow(0.25*s.L,2); s.Jzz=0.85*s.Izz;
+  s.Udesign=7.7*Math.sqrt(L/100); /* Froude 相似的設計船速 */
+  s.nDesign=designRpm(s);
+  return s;
+}
+function KT(J){return 0.45-0.35*J-0.15*J*J;}
+function thrust(ship,u,n){
+  if(n<=0)return 0;
+  var J=u*(1-ship.wP)/(n*ship.Dp);
+  return (1-ship.tP)*ship.rho*n*n*Math.pow(ship.Dp,4)*KT(J);
+}
+function hullResistance(ship,u){ /* 直航阻力（負值） */
+  return 0.5*ship.rho*ship.L*ship.d*u*Math.abs(u)*DERIV.X0;
+}
+function designRpm(ship){ /* 二分法求設計船速下推力=阻力的轉速 rps */
+  var target=-hullResistance(ship,ship.Udesign),lo=0.01,hi=10,i,mid;
+  for(i=0;i<80;i++){mid=(lo+hi)/2;if(thrust(ship,ship.Udesign,mid)<target)lo=mid;else hi=mid;}
+  return (lo+hi)/2;
+}
+function forces(ship,st,deltaDeg,n){
+  var u=st.u,v=st.v,r=st.r,delta=deltaDeg*DEG;
+  var U=Math.max(Math.hypot(u,v),0.5);
+  var q=0.5*ship.rho*ship.L*ship.d*U*U;
+  var vp=v/U,rp=r*ship.L/U,up=u/U;
+  var XH=q*(DERIV.X0*up*Math.abs(up)+DERIV.Xvv*vp*vp+DERIV.Xvr*vp*rp+DERIV.Xrr*rp*rp);
+  var YH=q*(DERIV.Yv*vp+DERIV.Yr*rp+DERIV.Yvvv*vp*vp*vp+DERIV.Yvvr*vp*vp*rp+DERIV.Yvrr*vp*rp*rp);
+  var NH=q*ship.L*(DERIV.Nv*vp+DERIV.Nr*rp+DERIV.Nvvv*vp*vp*vp+DERIV.Nvvr*vp*vp*rp+DERIV.Nvrr*vp*rp*rp);
+  /* 橫流阻力：沿船長積分各站的橫向分離流阻力 */
+  var NS=21,dx=ship.L/(NS-1),Ycf=0,Ncf=0,i,x,w,taper,dY;
+  for(i=0;i<NS;i++){x=-ship.L/2+i*dx;w=v+x*r;
+    taper=1-0.55*Math.pow(Math.abs(x)/(ship.L/2),3);
+    dY=-0.5*ship.rho*ship.d*CD_CF*taper*w*Math.abs(w)*dx;
+    Ycf+=dY;Ncf+=x*dY;}
+  YH+=Ycf;NH+=Ncf;
+  var XP=thrust(ship,u,n);
+  /* 舵流入：螺旋槳尾流加速（MMG 公式） */
+  var J=n>0?u*(1-ship.wP)/(n*ship.Dp):0,kt=n>0?KT(J):0,slip=1;
+  if(n>0&&J>0.02)slip=Math.sqrt(Math.max(0.2,1+8*kt/(Math.PI*J*J)));
+  var uR=u*(1-ship.wR)*Math.sqrt(ship.eta*Math.pow(1+ship.kappa*(slip-1),2)+(1-ship.eta));
+  var vR=v+ship.xR*r;
+  var UR=Math.hypot(uR,vR);
+  var alpha=delta+Math.atan2(vR,Math.max(uR,0.1));
+  var FN=0.5*ship.rho*ship.AR*UR*UR*ship.fAlpha*Math.sin(alpha);
+  var XR=-(1-ship.tR)*FN*Math.sin(delta);
+  var YR=-(1+ship.aH)*FN*Math.cos(delta);
+  var NR=-(ship.xR+ship.aH*ship.xH)*FN*Math.cos(delta);
+  return {XH:XH,YH:YH,NH:NH,XP:XP,XR:XR,YR:YR,NR:NR,FN:FN,
+    X:XH+XP+XR,Y:YH+YR,N:NH+NR,alphaDeg:alpha/DEG,uR:uR,vR:vR,Ycf:Ycf,Ncf:Ncf};
+}
+function deriv(ship,st,deltaDeg,n){
+  var f=forces(ship,st,deltaDeg,n);
+  return {
+    u:f.X/(ship.m+ship.mx)+((ship.m+ship.my)/(ship.m+ship.mx))*st.v*st.r,
+    v:f.Y/(ship.m+ship.my)-((ship.m+ship.mx)/(ship.m+ship.my))*st.u*st.r,
+    r:f.N/(ship.Izz+ship.Jzz),
+    psi:st.r,
+    x:st.u*Math.cos(st.psi)-st.v*Math.sin(st.psi),
+    y:st.u*Math.sin(st.psi)+st.v*Math.cos(st.psi)};
+}
+var KEYS=['u','v','r','psi','x','y'];
+function stepRK4(ship,st,deltaDeg,n,dt){
+  function add(s,k,h){var o={},i;for(i=0;i<KEYS.length;i++)o[KEYS[i]]=s[KEYS[i]]+h*k[KEYS[i]];return o;}
+  var k1=deriv(ship,st,deltaDeg,n),k2=deriv(ship,add(st,k1,dt/2),deltaDeg,n),
+      k3=deriv(ship,add(st,k2,dt/2),deltaDeg,n),k4=deriv(ship,add(st,k3,dt),deltaDeg,n);
+  var o={},i;for(i=0;i<KEYS.length;i++){var k=KEYS[i];o[k]=st[k]+dt/6*(k1[k]+2*k2[k]+2*k3[k]+k4[k]);}
+  return o;
+}
+/* 通用模擬：mode='turning'|'zigzag'|'straight' */
+function simulate(opts){
+  opts=opts||{};
+  var ship=opts.ship||makeShip(opts.L||100);
+  var mode=opts.mode||'turning';
+  var rudder=Math.abs(opts.rudder!=null?opts.rudder:35);
+  var sign=(opts.rudder!=null&&opts.rudder<0)?-1:1;
+  var u0=opts.u0!=null?opts.u0:ship.Udesign;
+  var n=ship.nDesign*(opts.telegraph!=null?opts.telegraph:1);
+  var dt=opts.dt||0.5, tMax=opts.tMax||(mode==='zigzag'?1800:1200);
+  var st={u:u0,v:0,r:0,psi:0,x:0,y:0};
+  var delta=mode==='straight'?0:sign*rudder;
+  var samples=[],overshoots=[],phase=0,extreme=0,switchTimes=[];
+  var advance=null,transfer=null,tactical=null,t90=null,t180=null;
+  function snap(t){
+    samples.push({t:t,x:st.x,y:st.y,psiDeg:st.psi/DEG,u:st.u,v:st.v,
+      rDegMin:st.r/DEG*60,delta:delta,driftDeg:Math.atan2(st.v,st.u)/DEG});
+  }
+  snap(0);
+  for(var t=dt;t<=tMax;t+=dt){
+    st=stepRK4(ship,st,delta,n,dt);
+    var hd=st.psi/DEG;
+    if(mode==='turning'){
+      if(advance===null&&Math.abs(hd)>=90){advance=st.x;transfer=st.y;t90=t;}
+      if(tactical===null&&Math.abs(hd)>=180){tactical=st.y;t180=t;}
+      if(Math.abs(hd)>=370) {snap(t);break;}
+    }else if(mode==='zigzag'){
+      var a=rudder;
+      if(phase===0){extreme=Math.max(extreme,sign*hd);
+        if(sign*hd>=a){delta=-sign*a;phase=1;switchTimes.push(t);}}
+      else if(phase===1){extreme=Math.max(extreme,sign*hd);
+        if(sign*hd<=-a){overshoots.push(extreme-a);delta=sign*a;phase=2;extreme=sign*hd;switchTimes.push(t);}}
+      else if(phase===2){extreme=Math.min(extreme,sign*hd);
+        if(sign*hd>=a){overshoots.push(-a-extreme);delta=-sign*a;phase=3;extreme=sign*hd;switchTimes.push(t);}}
+      else if(phase===3){extreme=Math.max(extreme,sign*hd);
+        if(sign*hd<=-a){overshoots.push(extreme-a);switchTimes.push(t);snap(t);break;}}
+    }
+    if(Math.round(t)%1===0)snap(t);
+  }
+  var last=samples[samples.length-1];
+  var metrics={advance:advance,transfer:transfer,tacticalDiameter:tactical!=null?Math.abs(tactical):null,
+    t90:t90,t180:t180,overshoots:overshoots,switchTimes:switchTimes,
+    finalSpeed:last.u,finalHeadingDeg:last.psiDeg,steadyROT:last.rDegMin,
+    driftDeg:last.driftDeg,speedLoss:u0-last.u,duration:last.t};
+  if(switchTimes.length>=3)metrics.zigzagPeriod=switchTimes[2]-switchTimes[0];
+  return {ship:ship,samples:samples,metrics:metrics,mode:mode,rudder:sign*rudder,u0:u0,n:n};
+}
+
+/* ---------- UI ---------- */
+var $=function(id){return document.getElementById(id);};
+var sim=null,playT=0,playing=true,lastTs=null;
+function readOpts(){
+  var mode=$('mode').value;
+  var rudder=parseFloat($('rudder').value);
+  if(mode==='zigzag')rudder=Math.max(5,Math.abs(rudder));
+  return {mode:mode,rudder:rudder,L:parseFloat($('shiplen').value),
+    u0:parseFloat($('speed').value)*KN,
+    telegraph:parseFloat($('telegraph').value)/100};
+}
+function fmt(v,d){return v==null||!isFinite(v)?'—':v.toFixed(d==null?1:d);}
+function run(){
+  var o=readOpts();
+  sim=simulate(o);playT=0;
+  $('rudderVal').textContent=(o.mode==='zigzag'?'±':'')+o.rudder.toFixed(0)+'°';
+  $('rudderLabel').textContent=o.mode==='zigzag'?'Z 形舵角／換舵門檻':'舵角 δ（右舵為正）';
+  $('speedVal').textContent=parseFloat($('speed').value).toFixed(1)+' kn';
+  $('teleVal').textContent=$('telegraph').value+' %';
+  $('lenVal').textContent=$('shiplen').value+' m';
+  $('playVal').textContent='×'+$('playspeed').value;
+  renderStats();drawAll();
+}
+function stat(k,v,u){return '<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+
+  ' <span class="u">'+u+'</span></div></div>';}
+function renderStats(){
+  var m=sim.metrics,L=sim.ship.L,html='';
+  if(sim.mode==='turning'){
+    html+=stat('縱距 Advance',fmt(m.advance,0),'m ('+fmt(m.advance/L,2)+'L)');
+    html+=stat('橫距 Transfer',fmt(m.transfer,0),'m ('+fmt(Math.abs(m.transfer)/L,2)+'L)');
+    html+=stat('戰術直徑 Tactical Ø',fmt(m.tacticalDiameter,0),'m ('+fmt(m.tacticalDiameter/L,2)+'L)');
+    html+=stat('定常迴轉率 ROT',fmt(m.steadyROT,1),'°/min');
+    html+=stat('定常漂角 β',fmt(m.driftDeg,1),'°');
+    html+=stat('船速損失',fmt(m.speedLoss/KN,1),'kn');
+    $('metricNote').textContent='IMO 操縱性標準參考（示意）：縱距 ≤ 4.5L、戰術直徑 ≤ 5L。本教學模型數值僅供概念理解。';
+  }else{
+    var ov=m.overshoots;
+    html+=stat('第一超越角',fmt(ov[0],1),'°');
+    html+=stat('第二超越角',fmt(ov[1],1),'°');
+    html+=stat('第三超越角',fmt(ov[2],1),'°');
+    html+=stat('Z 形週期',fmt(m.zigzagPeriod,0),'s');
+    html+=stat('末端船速',fmt(m.finalSpeed/KN,1),'kn');
+    html+=stat('換舵次數',String(m.switchTimes.length),'次');
+    $('metricNote').textContent='超越角越小，方向穩定性與舵效越佳；IMO 對 10/10 Z 形第一超越角的上限依 L/U 決定（示意參考）。';
+  }
+  $('stats').innerHTML=html;
+}
+function ctxOf(id){var cv=$(id);if(!cv||!cv.getContext)return null;
+  try{return cv.getContext('2d');}catch(e){return null;}}
+function sampleAt(t){
+  var s=sim.samples;if(t<=0)return s[0];if(t>=s[s.length-1].t)return s[s.length-1];
+  var i=Math.floor(t); /* samples 每 1 s 一筆（t 為整數秒） */
+  while(i<s.length-1&&s[i+1].t<t)i++;while(i>0&&s[i].t>t)i--;
+  return s[i];
+}
+function drawTrack(){
+  var cv=$('track'),ctx=ctxOf('track');if(!ctx||!sim)return;
+  var W=cv.width,H=cv.height,s=sim.samples,i;
+  var minX=1e18,maxX=-1e18,minY=1e18,maxY=-1e18;
+  for(i=0;i<s.length;i++){minX=Math.min(minX,s[i].x);maxX=Math.max(maxX,s[i].x);
+    minY=Math.min(minY,s[i].y);maxY=Math.max(maxY,s[i].y);}
+  var pad=sim.ship.L*0.9;
+  minX-=pad;maxX+=pad;minY-=pad;maxY+=pad;
+  var sc=Math.min(W/(maxY-minY),H/(maxX-minX));
+  function px(p){return [W/2+(p.y-(minY+maxY)/2)*sc, H/2-(p.x-(minX+maxX)/2)*sc];}
+  ctx.clearRect(0,0,W,H);
+  /* 網格（每 2L） */
+  ctx.strokeStyle='rgba(79,195,247,.14)';ctx.lineWidth=1;
+  var g=2*sim.ship.L,gx,gy,p1,p2;
+  for(gx=Math.floor(minY/g)*g;gx<=maxY;gx+=g){p1=px({x:minX,y:gx});p2=px({x:maxX,y:gx});
+    ctx.beginPath();ctx.moveTo(p1[0],p1[1]);ctx.lineTo(p2[0],p2[1]);ctx.stroke();}
+  for(gy=Math.floor(minX/g)*g;gy<=maxX;gy+=g){p1=px({x:gy,y:minY});p2=px({x:gy,y:maxY});
+    ctx.beginPath();ctx.moveTo(p1[0],p1[1]);ctx.lineTo(p2[0],p2[1]);ctx.stroke();}
+  /* 北向標 */
+  ctx.fillStyle='#9db4c6';ctx.font='16px sans-serif';ctx.fillText('N ↑',14,24);
+  ctx.fillText('格線間距 2L = '+(2*sim.ship.L).toFixed(0)+' m',14,H-14);
+  /* 全程航跡（淡）與已航行（亮） */
+  function path(upto,color,width){ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();
+    for(var j=0;j<s.length&&s[j].t<=upto;j++){var p=px(s[j]);
+      if(j===0)ctx.moveTo(p[0],p[1]);else ctx.lineTo(p[0],p[1]);}ctx.stroke();}
+  path(1e18,'rgba(255,180,84,.35)',2);
+  path(playT,'#ffb454',3);
+  /* 起點 */
+  var p0=px(s[0]);ctx.fillStyle='#81c784';ctx.beginPath();ctx.arc(p0[0],p0[1],5,0,7);ctx.fill();
+  /* 船體 */
+  var cur=sampleAt(playT),pc=px(cur),psi=cur.psiDeg*DEG,Lp=sim.ship.L*sc,Bp=sim.ship.B*sc;
+  ctx.save();ctx.translate(pc[0],pc[1]);ctx.rotate(psi);
+  ctx.fillStyle='#4fc3f7';ctx.strokeStyle='#dff3ff';ctx.lineWidth=1.5;
+  ctx.beginPath();
+  ctx.moveTo(0,-Lp/2);ctx.lineTo(Bp/2,-Lp*0.28);ctx.lineTo(Bp/2,Lp/2);
+  ctx.lineTo(-Bp/2,Lp/2);ctx.lineTo(-Bp/2,-Lp*0.28);ctx.closePath();
+  ctx.fill();ctx.stroke();ctx.restore();
+  $('clock').textContent='t = '+playT.toFixed(0)+' s';
+  $('stateLine').textContent='ψ = '+(((cur.psiDeg%360)+360)%360).toFixed(1)+'°，u = '+
+    (cur.u/KN).toFixed(1)+' kn，ROT = '+cur.rDegMin.toFixed(1)+' °/min，δ = '+cur.delta.toFixed(0)+'°';
+}
+function drawForces(cur){
+  var f=forces(sim.ship,{u:cur.u,v:cur.v,r:cur.rDegMin*DEG/60},cur.delta,sim.n);
+  var rows=[['船體 X_H',f.XH/1000,'kN','#4fc3f7'],['螺旋槳 X_P',f.XP/1000,'kN','#81c784'],
+    ['舵 X_R',f.XR/1000,'kN','#ffb454'],['船體 Y_H',f.YH/1000,'kN','#4fc3f7'],
+    ['舵 Y_R',f.YR/1000,'kN','#ffb454'],['船體 N_H',f.NH/1e6,'MN·m','#4fc3f7'],
+    ['舵 N_R',f.NR/1e6,'MN·m','#ffb454']];
+  var max=0,i;for(i=0;i<rows.length;i++)max=Math.max(max,Math.abs(rows[i][1]));
+  var html='';
+  for(i=0;i<rows.length;i++){var v=rows[i][1],w=max?Math.abs(v)/max*50:0;
+    var left=v>=0?50:50-w;
+    html+='<div class="bar"><span>'+rows[i][0]+'</span><div class="track">'+
+      '<div class="fill" style="left:'+left+'%;width:'+w+'%;background:'+rows[i][3]+'"></div></div>'+
+      '<span class="val">'+v.toFixed(0)+' '+rows[i][2]+'</span></div>';}
+  $('forceBars').innerHTML=html;
+}
+function drawChart(){
+  var cv=$('chart'),ctx=ctxOf('chart');if(!ctx||!sim)return;
+  var W=cv.width,H=cv.height,s=sim.samples,i;
+  var tMax=s[s.length-1].t||1,amp=40;
+  for(i=0;i<s.length;i++)amp=Math.max(amp,Math.abs(((s[i].psiDeg+180)%360+360)%360-180)+5);
+  if(sim.mode==='turning')amp=380;
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle='rgba(157,180,198,.4)';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(40,H/2);ctx.lineTo(W-10,H/2);ctx.stroke();
+  function plot(get,color){ctx.strokeStyle=color;ctx.lineWidth=2;ctx.beginPath();
+    for(var j=0;j<s.length;j++){var x=40+(W-50)*s[j].t/tMax;
+      var y=H/2-(H/2-14)*get(s[j])/amp;
+      if(j===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}ctx.stroke();}
+  plot(function(p){return sim.mode==='turning'?p.psiDeg:
+    ((p.psiDeg+180)%360+360)%360-180;},'#ffb454');
+  plot(function(p){return p.delta;},'#81c784');
+  /* 播放游標 */
+  var cx=40+(W-50)*Math.min(playT,tMax)/tMax;
+  ctx.strokeStyle='rgba(232,241,248,.6)';ctx.beginPath();
+  ctx.moveTo(cx,8);ctx.lineTo(cx,H-8);ctx.stroke();
+  ctx.fillStyle='#9db4c6';ctx.font='13px sans-serif';
+  ctx.fillText('+'+amp.toFixed(0)+'°',4,18);ctx.fillText('−'+amp.toFixed(0)+'°',4,H-8);
+  ctx.fillText(tMax.toFixed(0)+' s',W-56,H-8);
+}
+function drawAll(){drawTrack();drawChart();
+  if(sim)drawForces(sampleAt(playT)); /* 力分解不依賴 canvas，jsdom 下亦更新 */}
+function tick(ts){
+  if(lastTs!=null&&playing&&sim){
+    playT+=(ts-lastTs)/1000*parseFloat($('playspeed').value);
+    var tEnd=sim.samples[sim.samples.length-1].t;
+    if(playT>tEnd)playT=tEnd;
+    drawAll();
+  }
+  lastTs=ts;
+  if(typeof requestAnimationFrame==='function')requestAnimationFrame(tick);
+}
+['mode','rudder','speed','telegraph','shiplen','playspeed'].forEach(function(id){
+  $(id).addEventListener('input',run);$(id).addEventListener('change',run);});
+$('playBtn').addEventListener('click',function(){
+  playing=!playing;this.textContent=playing?'⏸ 暫停':'▶ 播放';
+  this.classList.toggle('on',playing);});
+$('restartBtn').addEventListener('click',function(){playT=0;playing=true;
+  $('playBtn').textContent='⏸ 暫停';drawAll();});
+document.querySelectorAll('[data-preset]').forEach(function(b){
+  b.addEventListener('click',function(){
+    var p=b.getAttribute('data-preset');
+    if(p==='turn35'){$('mode').value='turning';$('rudder').value=35;}
+    if(p==='zig10'){$('mode').value='zigzag';$('rudder').value=10;}
+    if(p==='zig20'){$('mode').value='zigzag';$('rudder').value=20;}
+    run();});});
+run();
+if(typeof requestAnimationFrame==='function')requestAnimationFrame(tick);
+
+window.__app={DERIV:DERIV,makeShip:makeShip,KT:KT,thrust:thrust,
+  hullResistance:hullResistance,designRpm:designRpm,forces:forces,
+  deriv:deriv,stepRK4:stepRK4,simulate:simulate,KN:KN};
+})();
+</script>
+</body>
+</html>
